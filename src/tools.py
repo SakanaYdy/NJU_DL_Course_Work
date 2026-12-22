@@ -46,11 +46,24 @@ def execute(action: Action, ws: Workspace, command_timeout: int = 120) -> ToolOu
         target = f"{path}:{start}-{end}"
         if not isinstance(path, str) or not path.strip():
             return ToolOutput({"status": "error"}, "read 缺少有效参数 path", target)
+        # V2：容错模型常见的行号错误（缺失/None、start>end），自动纠正并提示
         try:
-            obs, digest = ws.read(path, int(start), int(end))
+            start_i, end_i = int(start), int(end)
+        except (TypeError, ValueError):
+            msg = "read 行号参数无效，请提供整数 start 与 end（从 1 开始）"
+            return ToolOutput({"status": "error", "error": msg}, msg, target)
+        fixed = ""
+        if start_i > end_i:
+            start_i, end_i = end_i, start_i
+            fixed = "（已自动交换 start/end）"
+        target = f"{path}:{start_i}-{end_i}"
+        try:
+            obs, digest = ws.read(path, start_i, end_i)
         except (TypeError, ValueError, FileNotFoundError) as exc:
             msg = f"read 失败：{exc}"
             return ToolOutput({"status": "error", "error": msg}, msg, target)
+        if fixed:
+            obs += f"\n{fixed}"
         return ToolOutput({"status": "ok", "hash": digest}, obs, target)
 
     if name == "edit":

@@ -141,8 +141,13 @@ class Workspace:
         if not diff.strip():
             raise ValueError("空的补丁内容")
         # 通过 stdin 把补丁内容传给 git apply（git apply - 从 stdin 读补丁）。
-        # 先严格校验，失败时用 --recount 重算 hunk 行数（模型常写错 @@ 计数）。
-        for flags in ([], ["--recount"], ["--recount", "--unidiff-zero"]):
+        # 逐级放宽：严格 → --recount 重算 hunk 行数 → 忽略空白差异 → 允许零上下文。
+        for flags in (
+            [],
+            ["--recount"],
+            ["--recount", "--ignore-whitespace"],
+            ["--recount", "--unidiff-zero", "--ignore-whitespace"],
+        ):
             check = _run(["git", "apply", "--check", *flags, "-"], cwd=self.root, timeout=60, input_text=diff)
             if check.returncode != 0:
                 continue
@@ -154,7 +159,11 @@ class Workspace:
             break
         else:
             last_err = check.stderr.strip() or check.stdout.strip()
-        return f"补丁检查失败：{last_err}"
+        return (
+            f"补丁检查失败：{last_err}\n"
+            "提示：请先用 read 重新读取目标文件当前的实际上下文行，"
+            "保证 @@ 位置与每行的前导空格/增减符号完全对应后再应用。"
+        )
 
     @staticmethod
     def _normalize_diff(diff: str) -> str:

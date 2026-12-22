@@ -88,6 +88,7 @@ def run_task(
     start = time.monotonic()
     step = 0
     stop = "limit"
+    finish_blocked = 0  # V2：空补丁时拦截 finish 的次数，防止死循环
 
     for step in range(1, limit + 1):
         if time_budget is not None and time.monotonic() - start > time_budget:
@@ -103,9 +104,20 @@ def run_task(
             break
 
         if action.name == "finish":
-            result = {"status": "ok"}
-            observation = ""
-            target = ""
+            # V2：工作区无任何改动时不允许直接 finish，提示先落实代码修改；
+            # 最多拦截 2 次，避免模型固执 finish 导致死循环。
+            if not ws.git_diff().strip() and finish_blocked < 2:
+                finish_blocked += 1
+                result = {"status": "error", "error": "空补丁守卫：工作区无改动，禁止 finish"}
+                observation = (
+                    "拒绝结束：当前工作区没有任何代码改动，说明尚未用 edit 落实修改。"
+                    "请先 read 确认目标代码，用 edit 应用补丁，再用 run 验证后重新 finish。"
+                )
+                target = ""
+            else:
+                result = {"status": "ok"}
+                observation = ""
+                target = ""
         else:
             try:
                 out = execute(action, ws)
@@ -129,7 +141,7 @@ def run_task(
             "target": target,
             "result": result,
         })
-        if action.name == "finish":
+        if action.name == "finish" and result.get("status") == "ok":
             stop = "finish"
             break
         history.append((action, result, observation))
