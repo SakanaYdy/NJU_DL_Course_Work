@@ -65,5 +65,15 @@ python run.py --instance-id pvlib__pvlib-python-1764 --version V0 \
 - `src/tools.py`：参数检查、工具执行与日志字段组装
 - `src/harness.py`：`build_context`、主循环、逐步日志、补丁与状态保存
 - `src/logger.py`：JSONL 读写与指标计算
+- `src/batch.py`：并发批处理入口（每题独立 worktree 与独立 results，最后汇总）
 - `src/pipeline.py`：题单导出与 runs/results 合并
 - `src/improve.py`：RSI 改进函数骨架
+
+## 并发运行
+
+```bash
+python -m src.batch --split dev_round_1 --version V0 \
+    --output-dir runs/v0_dev_round_1 --workers 3 --limit 30 --time-budget 900
+```
+
+每题使用独立 git worktree（同 repo 只克隆一次），日志写到 `output_dir/tasks/<instance_id>__<version>/`，互不冲突；全部完成后由 `merge_outputs` 汇总为 `runs.jsonl` 与 `results.jsonl`。`--workers` 默认 3、上限 5，对应阶跃星辰 V0 档位（累计充值 <¥100）的并发上限 5，留余量防 429；账户提额后可调高。

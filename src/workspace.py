@@ -1,10 +1,23 @@
-"""按 base_commit 准备项目代码，并提供文件读写、补丁应用与 git diff。"""
+"""按 base_commit 准备项目代码，并提供文件读写、补丁应用与 git diff。
+
+并发安全：每个 repo 只克隆一次到 cache_dir，每道题用独立的 git worktree 隔离，
+避免并发运行同 repo 的不同题时互相 checkout / clean。
+"""
 from __future__ import annotations
 
 import hashlib
 import re
 import subprocess
+import threading
 from pathlib import Path
+
+_LOCKS_GUARD = threading.Lock()
+_REPO_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _repo_lock(key: str) -> threading.Lock:
+    with _LOCKS_GUARD:
+        return _REPO_LOCKS.setdefault(key, threading.Lock())
 
 
 def _run(cmd: list[str], cwd: Path | None = None, timeout: int = 300) -> subprocess.CompletedProcess:
@@ -12,30 +25,57 @@ def _run(cmd: list[str], cwd: Path | None = None, timeout: int = 300) -> subproc
 
 
 class Workspace:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, repo_path: Path | None = None):
         self.root = root.resolve()
+        self.repo_path = repo_path.resolve() if repo_path else None
 
     @classmethod
-    def prepare(cls, repo: str, base_commit: str, cache_dir: Path) -> "Workspace":
-        """将 repo 克隆（或复用缓存）并 checkout 到 base_commit。"""
+    def prepare(
+        cls, repo: str, base_commit: str, cache_dir: Path,
+        worktree_dir: Path | None = None,
+    ) -> "Workspace":
+        """克隆（或复用缓存）repo，并为本题创建独立 worktree 到 base_commit。"""
+        cache_dir = cache_dir.resolve()
         cache_dir.mkdir(parents=True, exist_ok=True)
         slug = repo.replace("/", "__")
-        dest = cache_dir / slug
-        if not (dest / ".git").exists():
-            url = f"https://github.com/{repo}.git"
-            proc = _run(["git", "clone", url, str(dest)], timeout=900)
+        repo_path = cache_dir / slug
+        lock = _repo_lock(slug)
+
+        with lock:
+            if not (repo_path / ".git").exists():
+                url = f"https://github.com/{repo}.git"
+                proc = _run(["git", "clone", url, str(repo_path)], timeout=1800)
+                if proc.returncode != 0:
+                    raise RuntimeError(f"克隆 {url} 失败：{proc.stderr.strip()}")
+            check = _run(["git", "cat-file", "-e", f"{base_commit}^{{commit}}"], cwd=repo_path)
+            if check.returncode != 0:
+                proc = _run(["git", "fetch", "--all"], cwd=repo_path, timeout=1800)
+                if proc.returncode != 0:
+                    raise RuntimeError(f"获取 {base_commit} 失败：{proc.stderr.strip()}")
+            if worktree_dir is not None:
+                wt_path = worktree_dir.resolve()
+            else:
+                wt_path = (cache_dir.parent / "worktrees" / slug).resolve()
+            wt_path.parent.mkdir(parents=True, exist_ok=True)
+            if (wt_path / ".git").exists():
+                _run(["git", "worktree", "remove", "--force", str(wt_path)], cwd=repo_path)
+            elif wt_path.exists():
+                import shutil
+                shutil.rmtree(wt_path)
+            proc = _run(
+                ["git", "worktree", "add", "--detach", str(wt_path), base_commit],
+                cwd=repo_path, timeout=600,
+            )
             if proc.returncode != 0:
-                raise RuntimeError(f"克隆 {url} 失败：{proc.stderr.strip()}")
-        proc = _run(["git", "checkout", "-f", base_commit], cwd=dest)
-        if proc.returncode != 0:
-            # 提交可能不在本地历史里，尝试拉取后再 checkout
-            _run(["git", "fetch", "--all"], cwd=dest, timeout=900)
-            proc = _run(["git", "checkout", "-f", base_commit], cwd=dest)
-            if proc.returncode != 0:
-                raise RuntimeError(f"checkout {base_commit} 失败：{proc.stderr.strip()}")
-        # 清空上一轮运行可能残留的改动与未跟踪文件
-        _run(["git", "clean", "-fd"], cwd=dest)
-        return cls(dest)
+                raise RuntimeError(f"worktree add {base_commit} 失败：{proc.stderr.strip()}")
+        return cls(wt_path, repo_path)
+
+    def cleanup(self) -> None:
+        """移除本题 worktree，释放磁盘空间。"""
+        if self.repo_path is None:
+            return
+        with _repo_lock(self.repo_path.name):
+            _run(["git", "worktree", "remove", "--force", str(self.root)], cwd=self.repo_path)
 
     def _safe_path(self, rel: str) -> Path:
         p = (self.root / rel).resolve()
