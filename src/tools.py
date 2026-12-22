@@ -40,20 +40,25 @@ def execute(action: Action, ws: Workspace, command_timeout: int = 120) -> ToolOu
         try:
             obs, digest = ws.read(path, int(start), int(end))
         except (TypeError, ValueError, FileNotFoundError) as exc:
-            return ToolOutput({"status": "error"}, f"read 失败：{exc}", target)
+            msg = f"read 失败：{exc}"
+            return ToolOutput({"status": "error", "error": msg}, msg, target)
         return ToolOutput({"status": "ok", "hash": digest}, obs, target)
 
     if name == "edit":
         path = args.get("path", "")
         diff = args.get("diff", "")
         if not isinstance(path, str) or not isinstance(diff, str):
-            return ToolOutput({"status": "error"}, "edit 需要字符串参数 path 和 diff", path)
+            return ToolOutput({"status": "error", "error": "edit 需要字符串参数 path 和 diff"}, "edit 需要字符串参数 path 和 diff", path)
         try:
             obs = ws.apply_diff(diff)
         except (ValueError, OSError) as exc:
-            return ToolOutput({"status": "error"}, f"edit 失败：{exc}", path)
+            msg = f"edit 失败：{exc}"
+            return ToolOutput({"status": "error", "error": msg}, msg, path)
         status = "error" if obs.startswith("补丁") and "失败" in obs else "ok"
-        return ToolOutput({"status": status}, obs, path)
+        result = {"status": status}
+        if status == "error":
+            result["error"] = obs[:500]
+        return ToolOutput(result, obs, path)
 
     if name == "run":
         command = args.get("command", "")

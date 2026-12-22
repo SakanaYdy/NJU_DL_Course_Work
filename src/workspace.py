@@ -10,6 +10,7 @@ import re
 import subprocess
 import threading
 from pathlib import Path
+from typing import Any
 
 _LOCKS_GUARD = threading.Lock()
 _REPO_LOCKS: dict[str, threading.Lock] = {}
@@ -20,8 +21,18 @@ def _repo_lock(key: str) -> threading.Lock:
         return _REPO_LOCKS.setdefault(key, threading.Lock())
 
 
-def _run(cmd: list[str], cwd: Path | None = None, timeout: int = 300) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=timeout)
+def _run(
+    cmd: list[str], cwd: Path | None = None, timeout: int = 300,
+    input_text: str | None = None,
+) -> subprocess.CompletedProcess:
+    # 有 stdin 输入时用 input 传入；否则显式接 DEVNULL，
+    # 避免 git apply - 等命令阻塞等待输入至超时。
+    kwargs: dict[str, Any] = {"capture_output": True, "text": True, "errors": "replace", "timeout": timeout}
+    if input_text is not None:
+        kwargs["input"] = input_text
+    else:
+        kwargs["stdin"] = subprocess.DEVNULL
+    return subprocess.run(cmd, cwd=cwd, **kwargs)
 
 
 class Workspace:
@@ -126,16 +137,41 @@ class Workspace:
 
     def apply_diff(self, diff: str) -> str:
         """应用 unified diff 补丁；成功返回改动摘要，失败返回原因。"""
+        diff = self._normalize_diff(diff)
         if not diff.strip():
             raise ValueError("空的补丁内容")
-        check = _run(["git", "apply", "--check", "-"], cwd=self.root, timeout=60)
-        if check.returncode != 0:
-            return f"补丁检查失败：{check.stderr.strip() or check.stdout.strip()}"
-        proc = _run(["git", "apply", "-"], cwd=self.root, timeout=60)
-        if proc.returncode != 0:
-            return f"补丁应用失败：{proc.stderr.strip() or proc.stdout.strip()}"
-        stat = _run(["git", "diff", "--stat"], cwd=self.root)
-        return stat.stdout.strip() or "补丁已应用"
+        # 通过 stdin 把补丁内容传给 git apply（git apply - 从 stdin 读补丁）。
+        # 先严格校验，失败时用 --recount 重算 hunk 行数（模型常写错 @@ 计数）。
+        for flags in ([], ["--recount"], ["--recount", "--unidiff-zero"]):
+            check = _run(["git", "apply", "--check", *flags, "-"], cwd=self.root, timeout=60, input_text=diff)
+            if check.returncode != 0:
+                continue
+            proc = _run(["git", "apply", *flags, "-"], cwd=self.root, timeout=60, input_text=diff)
+            if proc.returncode == 0:
+                stat = _run(["git", "diff", "--stat"], cwd=self.root)
+                return stat.stdout.strip() or "补丁已应用"
+            last_err = proc.stderr.strip() or proc.stdout.strip()
+            break
+        else:
+            last_err = check.stderr.strip() or check.stdout.strip()
+        return f"补丁检查失败：{last_err}"
+
+    @staticmethod
+    def _normalize_diff(diff: str) -> str:
+        """修补模型生成补丁的常见格式问题：CRLF、缺失末尾换行、---/+++ 前多余空行。"""
+        diff = diff.replace("\r\n", "\n")
+        lines = diff.split("\n")
+        # 定位第一个 --- / +++ 头，去掉其前的说明性文字
+        start = 0
+        for i, line in enumerate(lines):
+            if line.startswith("--- ") or line.startswith("diff --git "):
+                start = i
+                break
+        diff = "\n".join(lines[start:]).lstrip("\n")
+        # git apply 要求补丁以换行结尾
+        if diff and not diff.endswith("\n"):
+            diff += "\n"
+        return diff
 
     def run_command(self, command: str, timeout: int = 120) -> tuple[int, str, bool]:
         """在项目根目录运行命令，返回 (退出码, 关键输出, 是否超时)。"""
