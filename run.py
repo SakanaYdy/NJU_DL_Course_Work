@@ -2,7 +2,7 @@
 
 示例：
     python run.py --instance-id pvlib__pvlib-python-1764 --version V0 \
-        --dataset datasets/tasks.jsonl --output-dir runs/v0_dev
+        --dataset datasets/tasks.jsonl --output-dir E:/code-agent-outputs/single
 """
 from __future__ import annotations
 
@@ -18,13 +18,14 @@ from src.workspace import Workspace
 DEFAULT_DATASET = "lite"
 DEFAULT_CACHE = "datasets/repos"
 DEFAULT_SPLITS = ROOT / "splits.json"
+DEFAULT_OUTPUT = "E:/code-agent-outputs/single"
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="运行代码智能体框架处理单道 SWE-bench 题目")
     parser.add_argument("--instance-id", required=True, help="题单中的 instance_id")
     parser.add_argument("--version", default="V0", choices=["V0", "V1", "V2"], help="框架版本")
-    parser.add_argument("--output-dir", default="runs/default", help="日志与结果输出目录")
+    parser.add_argument("--output-dir", default=DEFAULT_OUTPUT, help="日志与结果输出目录，默认 E:/code-agent-outputs/single")
     parser.add_argument("--dataset", default=DEFAULT_DATASET,
                         help="题目来源：本地 jsonl/json 文件，或 HuggingFace 变体名（lite/verified/full/...）")
     parser.add_argument("--repo-cache", default=DEFAULT_CACHE, help="项目代码缓存目录")

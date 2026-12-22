@@ -1,10 +1,10 @@
 """并发批量运行一个批次：每题独立 worktree 与独立 results，最后汇总。
 
-    python -m src.batch --split dev_round_1 --version V0 \
-        --output-dir runs/v0_dev_round_1 --workers 3 --limit 30 --time-budget 900
+    python -m src.batch --split test --version V2 --workers 3 --limit 30 --time-budget 900
 
 每题日志写到 output_dir/tasks/<instance_id>__<version>/，互不干扰；
 全部完成后合并为 output_dir/runs.jsonl 与 output_dir/results.jsonl。
+默认输出到 E:/code-agent-outputs/<split>_<version小写>/。
 """
 from __future__ import annotations
 
@@ -22,6 +22,8 @@ from .workspace import Workspace
 DEFAULT_SPLITS = ROOT / "splits.json"
 DEFAULT_CACHE = ROOT / "datasets" / "repos"
 DEFAULT_WORKTREES = ROOT / "datasets" / "worktrees"
+# 任务产出默认输出到 E 盘独立文件夹
+DEFAULT_OUTPUT_ROOT = Path("E:/code-agent-outputs")
 # 阶跃星辰 V0 档位（<¥100）并发上限为 5，留余量取 3
 DEFAULT_WORKERS = 3
 
@@ -114,7 +116,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="并发批量运行一个批次")
     parser.add_argument("--split", required=True, choices=["dev_round_1", "dev_round_2", "test"])
     parser.add_argument("--version", required=True, choices=["V0", "V1", "V2"])
-    parser.add_argument("--output-dir", required=True)
+    parser.add_argument("--output-dir", default=None,
+                        help="输出目录，默认 E:/code-agent-outputs/<split>_<version小写>")
     parser.add_argument("--splits", default=str(DEFAULT_SPLITS))
     parser.add_argument("--repo-cache", default=str(DEFAULT_CACHE))
     parser.add_argument("--worktree-root", default=str(DEFAULT_WORKTREES))
@@ -124,8 +127,10 @@ def main() -> None:
     parser.add_argument("--time-budget", type=float, default=None)
     args = parser.parse_args()
     config = Config.from_file(Path(args.config) if args.config else None)
+    output_dir = Path(args.output_dir) if args.output_dir else \
+        DEFAULT_OUTPUT_ROOT / f"{args.split}_{args.version.lower()}"
     run_batch(
-        split=args.split, version=args.version, output_dir=Path(args.output_dir),
+        split=args.split, version=args.version, output_dir=output_dir,
         config=config, splits_file=Path(args.splits), repo_cache=Path(args.repo_cache),
         worktree_root=Path(args.worktree_root), workers=args.workers,
         limit=args.limit, time_budget=args.time_budget,

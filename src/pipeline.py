@@ -57,7 +57,7 @@ def main() -> None:
     exp.add_argument("--splits", default=str(DEFAULT_SPLITS))
     exp.add_argument("--out-dir", default=None)
     mrg = sub.add_parser("merge", help="合并 runs/results")
-    mrg.add_argument("--runs-dir", default=str(ROOT / "runs"))
+    mrg.add_argument("--runs-dir", default="E:/code-agent-outputs")
     mrg.add_argument("--out-dir", default=str(ROOT))
     args = parser.parse_args()
     if args.cmd == "export":
