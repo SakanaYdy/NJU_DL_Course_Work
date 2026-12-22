@@ -24,8 +24,8 @@ DEFAULT_CACHE = ROOT / "datasets" / "repos"
 DEFAULT_WORKTREES = ROOT / "datasets" / "worktrees"
 # 任务产出默认输出到 E 盘独立文件夹
 DEFAULT_OUTPUT_ROOT = Path("E:/code-agent-outputs")
-# 阶跃星辰 V0 档位（<¥100）并发上限为 5，留余量取 3
-DEFAULT_WORKERS = 3
+# co.air-outer.com 网关实测并发上限 10，留余量取 8
+DEFAULT_WORKERS = 8
 
 
 def _safe_name(text: str) -> str:
@@ -74,7 +74,7 @@ def run_batch(
     tasks = make_splits(cfg["dataset"], cfg["sizes"], seed=cfg.get("seed", 42))[split]
     tasks_dir = output_dir / "tasks"
     tasks_dir.mkdir(parents=True, exist_ok=True)
-    workers = max(1, min(workers, 5))  # V0 档并发上限 5
+    workers = max(1, min(workers, 10))  # 网关并发上限 10
     print(f"批次 {split} / {version}：共 {len(tasks)} 题，并发 {workers}", flush=True)
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
