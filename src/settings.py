@@ -6,6 +6,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 try:
     from dotenv import load_dotenv
@@ -31,19 +32,24 @@ def _parse_env(path: Path) -> dict[str, str]:
 
 
 def load_env(env_path: Path | None = None) -> None:
-    """从 .env 读取环境变量，已存在的变量不被覆盖；PROXY 则强制覆盖宿主代理。"""
+    """从 .env 读取环境变量；PROXY 与 OPENAI_BASE_URL 强制覆盖宿主环境，其余不被覆盖。"""
     path = env_path or (ROOT / ".env")
     values = _parse_env(path)
     for key, value in values.items():
         if key == "PROXY" and value:
             for var in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
                 os.environ[var] = value
-            no_proxy = os.environ.get("NO_PROXY", "")
-            if "api.stepfun.com" not in no_proxy:
-                os.environ["NO_PROXY"] = (no_proxy + ",api.stepfun.com").strip(",")
-                os.environ["no_proxy"] = os.environ["NO_PROXY"]
+        elif key == "OPENAI_BASE_URL" and value:
+            os.environ[key] = value
         else:
             os.environ.setdefault(key, value)
+    # API 接口域名直连，避免被本地代理拦截；从 OPENAI_BASE_URL 动态取 host
+    host = urlparse(os.environ.get("OPENAI_BASE_URL", "")).hostname
+    if host:
+        for var in ("NO_PROXY", "no_proxy"):
+            current = os.environ.get(var, "")
+            if host not in current:
+                os.environ[var] = (current + "," + host).strip(",")
 
 
 @dataclass

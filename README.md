@@ -19,7 +19,7 @@ pip install openai python-dotenv
 | 变量名 | 说明 |
 | --- | --- |
 | `OPENAI_API_KEY` | 模型 API 密钥，必填 |
-| `OPENAI_BASE_URL` | OpenAI 兼容接口地址，默认 `https://api.stepfun.com/v1`（阶跃星辰 Step） |
+| `OPENAI_BASE_URL` | OpenAI 兼容接口地址，默认 `https://co.air-outer.com/v1` |
 | `IMPROVE_MODEL` | 可选，RSI 改进阶段使用的模型名，留空则沿用 `config.json` 的 `model` |
 
 ## 配置
