@@ -10,13 +10,14 @@ import argparse
 import json
 from pathlib import Path
 
-from src.dataset import get_instance
+from src.dataset import get_instance, make_splits, load_splits_config
 from src.harness import run_task
-from src.settings import Config
+from src.settings import Config, ROOT
 from src.workspace import Workspace
 
 DEFAULT_DATASET = "lite"
 DEFAULT_CACHE = "datasets/repos"
+DEFAULT_SPLITS = ROOT / "splits.json"
 
 
 def main() -> None:
@@ -28,12 +29,23 @@ def main() -> None:
                         help="题目来源：本地 jsonl/json 文件，或 HuggingFace 变体名（lite/verified/full/...）")
     parser.add_argument("--repo-cache", default=DEFAULT_CACHE, help="项目代码缓存目录")
     parser.add_argument("--config", default=None, help="config.json 路径，默认使用项目根目录的 config.json")
+    parser.add_argument("--splits", default=str(DEFAULT_SPLITS), help="题量划分配置 splits.json 路径")
+    parser.add_argument("--split", default=None, choices=["dev_round_1", "dev_round_2", "test"],
+                        help="指定所属批次，并校验 instance_id 是否在该批中")
     parser.add_argument("--limit", type=int, default=None, help="覆盖每题调用上限")
     parser.add_argument("--time-budget", type=float, default=None, help="单题时间预算（秒）")
     args = parser.parse_args()
 
     config = Config.from_file(Path(args.config) if args.config else None)
-    task = get_instance(args.dataset, args.instance_id)
+    dataset = args.dataset
+    if args.split:
+        cfg = load_splits_config(args.splits)
+        dataset = cfg.get("dataset", args.dataset)
+        splits = make_splits(dataset, cfg["sizes"], seed=cfg.get("seed", 42))
+        allowed = {t["instance_id"] for t in splits[args.split]}
+        if args.instance_id not in allowed:
+            raise ValueError(f"{args.instance_id} 不属于批次 {args.split}（共 {len(allowed)} 题）")
+    task = get_instance(dataset, args.instance_id)
     ws = Workspace.prepare(task["repo"], task["base_commit"], Path(args.repo_cache))
     row = run_task(
         task=task,

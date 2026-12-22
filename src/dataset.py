@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import random
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -52,6 +53,34 @@ def _load_from_hf(name: str) -> list[dict[str, Any]]:
         raise RuntimeError("加载 HuggingFace 变体需要安装 datasets：pip install datasets") from exc
     ds = load_dataset(name, split="test")
     return [dict(row) for row in ds]
+
+
+def make_splits(
+    source: str | Path,
+    sizes: dict[str, int],
+    seed: int = 42,
+) -> dict[str, list[dict[str, Any]]]:
+    """用固定随机种子把题单确定性切成互不重叠的若干批。
+
+    sizes 形如 {"dev_round_1": 30, "dev_round_2": 30, "test": 240}。
+    按 instance_id 排序后再 shuffle，保证不同机器、不同运行顺序结果一致。
+    """
+    rows = load_instances(source)
+    rows = sorted(rows, key=lambda r: r["instance_id"])
+    random.Random(seed).shuffle(rows)
+    total = sum(sizes.values())
+    if len(rows) < total:
+        raise ValueError(f"题单共 {len(rows)} 题，少于所需 {total} 题")
+    splits: dict[str, list[dict[str, Any]]] = {}
+    cursor = 0
+    for name, count in sizes.items():
+        splits[name] = rows[cursor : cursor + count]
+        cursor += count
+    return splits
+
+
+def load_splits_config(path: str | Path) -> dict[str, Any]:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
 def get_instance(source: str | Path, instance_id: str) -> dict[str, Any]:

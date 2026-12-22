@@ -31,14 +31,28 @@ pip install openai python-dotenv
 - `limit`：每题工具调用上限（正整数）
 - `metric`：过程指标名，内置 `repeat_reads`（相同位置与哈希的成功读取，从第二次起计为重复）
 
+## 题量划分与结果口径
+
+正式评测数据集为 SWE-bench Lite（300 题），由 `splits.json` 以固定种子 `seed=42` 确定性切成互不重叠的三批：
+
+| 批次 | 题数 | 运行版本 |
+| --- | --- | --- |
+| `dev_round_1` | 30 | V0 |
+| `dev_round_2` | 30 | V1 |
+| `test` | 240 | V0、V2 |
+
+因此正式运行的 `results.jsonl` 共 30 + 30 + 240 + 240 = **540 行**（V1 不跑测试题）；`runs.jsonl` 按实际步数逐行记录。可运行 `python -m src.pipeline export` 导出三批题单到 `datasets/splits/`，全部跑完后用 `python -m src.pipeline merge` 合并日志与结果。
+
 ## 运行
 
 按指定版本运行一道题，日志 `runs.jsonl` 与结果 `results.jsonl` 写入 `--output-dir`：
 
 ```bash
 python run.py --instance-id pvlib__pvlib-python-1764 --version V0 \
-    --dataset lite --output-dir runs/v0_dev
+    --split dev_round_1 --output-dir runs/v0_dev
 ```
+
+`--split` 可选 `dev_round_1` / `dev_round_2` / `test`，会按 `splits.json` 校验题号是否属于该批。
 
 `--dataset` 默认为 `lite`（SWE-bench Lite，正式评测题单），也可指向本地 JSONL 题目文件（每行含 `instance_id`、`repo`、`base_commit`、`problem_statement`），或填其他 HuggingFace 变体名 `verified`、`multilingual`、`multimodal`、`full`。`--repo-cache` 指定项目代码克隆缓存目录，`--limit` 可临时覆盖调用上限，`--time-budget` 可设单题时间预算（秒）。
 
@@ -51,4 +65,5 @@ python run.py --instance-id pvlib__pvlib-python-1764 --version V0 \
 - `src/tools.py`：参数检查、工具执行与日志字段组装
 - `src/harness.py`：`build_context`、主循环、逐步日志、补丁与状态保存
 - `src/logger.py`：JSONL 读写与指标计算
+- `src/pipeline.py`：题单导出与 runs/results 合并
 - `src/improve.py`：RSI 改进函数骨架

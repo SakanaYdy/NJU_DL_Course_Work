@@ -1,0 +1,11 @@
+{
+  "dataset": "lite",
+  "seed": 42,
+  "sizes": {
+    "dev_round_1": 30,
+    "dev_round_2": 30,
+    "test": 240
+  },
+  "expected_results_rows": 540,
+  "note": "results.jsonl = 30(V0 dev_round_1) + 30(V1 dev_round_2) + 240(V0 test) + 240(V2 test)"
+}
