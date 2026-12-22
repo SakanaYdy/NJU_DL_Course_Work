@@ -6,6 +6,8 @@ import random
 from pathlib import Path
 from typing import Any, Iterable
 
+from .settings import load_env
+
 # 常见 SWE-bench 变体在 HuggingFace 上的数据集名（供后续选题使用，V0 不绑定具体子集）
 VARIANTS = {
     "full": "SWE-bench/SWE-bench",
@@ -24,6 +26,7 @@ def load_instances(source: str | Path, instance_ids: Iterable[str] | None = None
       - HuggingFace 数据集名（如 SWE-bench/SWE-bench_Lite），此时需要安装 datasets 库。
     instance_ids 给定时只保留这些 instance_id，且保持给定顺序。
     """
+    load_env()
     src = str(source)
     if src in VARIANTS:
         rows = _load_from_hf(VARIANTS[src])
