@@ -1,0 +1,9 @@
+{
+  "model": "gpt-4o-mini",
+  "params": {
+    "temperature": 0.0,
+    "max_tokens": 4096
+  },
+  "limit": 30,
+  "metric": "repeat_reads"
+}

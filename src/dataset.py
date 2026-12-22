@@ -1,0 +1,64 @@
+"""题目加载：支持本地 JSONL 题目文件，以及 HuggingFace SWE-bench 各变体。"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Iterable
+
+# 常见 SWE-bench 变体在 HuggingFace 上的数据集名（供后续选题使用，V0 不绑定具体子集）
+VARIANTS = {
+    "full": "SWE-bench/SWE-bench",
+    "lite": "SWE-bench/SWE-bench_Lite",
+    "verified": "SWE-bench/SWE-bench_Verified",
+    "multilingual": "SWE-bench/SWE-bench_Multilingual",
+    "multimodal": "SWE-bench/SWE-bench_Multimodal",
+}
+
+
+def load_instances(source: str | Path, instance_ids: Iterable[str] | None = None) -> list[dict[str, Any]]:
+    """加载题目列表。
+
+    source 可以是：
+      - 本地 .jsonl / .json 文件路径，每行/每项至少含 instance_id、repo、base_commit、problem_statement；
+      - HuggingFace 数据集名（如 SWE-bench/SWE-bench_Lite），此时需要安装 datasets 库。
+    instance_ids 给定时只保留这些 instance_id，且保持给定顺序。
+    """
+    src = str(source)
+    if src in VARIANTS:
+        rows = _load_from_hf(VARIANTS[src])
+    elif Path(src).is_file():
+        rows = _load_from_file(Path(src))
+    else:
+        raise FileNotFoundError(f"找不到题目来源：{src}")
+
+    by_id = {row["instance_id"]: row for row in rows if row.get("instance_id")}
+    if instance_ids is None:
+        return rows
+    return [by_id[i] for i in instance_ids if i in by_id]
+
+
+def _load_from_file(path: Path) -> list[dict[str, Any]]:
+    text = path.read_text(encoding="utf-8").strip()
+    if path.suffix.lower() == ".json":
+        data = json.loads(text)
+        return data if isinstance(data, list) else [data]
+    return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+
+def _load_from_hf(name: str) -> list[dict[str, Any]]:
+    try:
+        from datasets import load_dataset
+    except ImportError as exc:
+        raise RuntimeError("加载 HuggingFace 变体需要安装 datasets：pip install datasets") from exc
+    ds = load_dataset(name, split="test")
+    return [dict(row) for row in ds]
+
+
+def get_instance(source: str | Path, instance_id: str) -> dict[str, Any]:
+    """按 instance_id 取单题；找不到时报错并列出可选的题号。"""
+    rows = load_instances(source)
+    for row in rows:
+        if row.get("instance_id") == instance_id:
+            return row
+    sample = [r.get("instance_id") for r in rows[:10]]
+    raise KeyError(f"题单中找不到 {instance_id}，前 10 个题号示例：{sample}")

@@ -1,0 +1,70 @@
+"""工具执行：框架检查参数、执行操作，并返回日志用 result 与模型用 observation。"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from .llm import Action
+from .workspace import Workspace
+
+
+@dataclass
+class ToolOutput:
+    result: dict[str, Any]      # 写入 runs.jsonl 的 result 字段
+    observation: str            # 返回给模型的信息
+    target: str                 # 写入 runs.jsonl 的 target 字段
+
+
+def signature(action: Action, out: ToolOutput) -> tuple:
+    """用于检测重复执行且未获得新信息的情况。"""
+    return (action.name, out.target, str(out.result.get("status")), str(out.result.get("hash", "")))
+
+
+def execute(action: Action, ws: Workspace, command_timeout: int = 120) -> ToolOutput:
+    name = action.name
+    args = action.arguments
+
+    if name == "search":
+        query = args.get("query", "")
+        if not isinstance(query, str) or not query.strip():
+            return ToolOutput({"status": "error"}, "search 缺少有效参数 query", "")
+        obs = ws.search(query)
+        return ToolOutput({"status": "ok"}, obs, query)
+
+    if name == "read":
+        path = args.get("path", "")
+        start, end = args.get("start"), args.get("end")
+        target = f"{path}:{start}-{end}"
+        if not isinstance(path, str) or not path.strip():
+            return ToolOutput({"status": "error"}, "read 缺少有效参数 path", target)
+        try:
+            obs, digest = ws.read(path, int(start), int(end))
+        except (TypeError, ValueError, FileNotFoundError) as exc:
+            return ToolOutput({"status": "error"}, f"read 失败：{exc}", target)
+        return ToolOutput({"status": "ok", "hash": digest}, obs, target)
+
+    if name == "edit":
+        path = args.get("path", "")
+        diff = args.get("diff", "")
+        if not isinstance(path, str) or not isinstance(diff, str):
+            return ToolOutput({"status": "error"}, "edit 需要字符串参数 path 和 diff", path)
+        try:
+            obs = ws.apply_diff(diff)
+        except (ValueError, OSError) as exc:
+            return ToolOutput({"status": "error"}, f"edit 失败：{exc}", path)
+        status = "error" if obs.startswith("补丁") and "失败" in obs else "ok"
+        return ToolOutput({"status": status}, obs, path)
+
+    if name == "run":
+        command = args.get("command", "")
+        if not isinstance(command, str) or not command.strip():
+            return ToolOutput({"status": "error"}, "run 缺少有效参数 command", "")
+        code, obs, timed_out = ws.run_command(command, timeout=command_timeout)
+        status = "timeout" if timed_out else "ok"
+        obs = f"退出码：{code}\n{obs}"
+        return ToolOutput({"status": status}, obs, command)
+
+    if name == "finish":
+        return ToolOutput({"status": "ok"}, "", "")
+
+    return ToolOutput({"status": "error"}, f"未知工具：{name}", "")
