@@ -1,0 +1,9 @@
+{
+  "model": "step-3.5-flash",
+  "params": {
+    "temperature": 0.0,
+    "max_tokens": 4096
+  },
+  "limit": 30,
+  "metric": "repeat_reads"
+}

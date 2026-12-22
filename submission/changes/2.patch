@@ -1,0 +1,108 @@
+diff --git a/harness.py b/harness.py
+index 95163ef..8741fb5 100644
+--- a/harness.py
++++ b/harness.py
+@@ -88,6 +88,7 @@ def run_task(
+     start = time.monotonic()
+     step = 0
+     stop = "limit"
++    finish_blocked = 0  # V2：空补丁时拦截 finish 的次数，防止死循环
+ 
+     for step in range(1, limit + 1):
+         if time_budget is not None and time.monotonic() - start > time_budget:
+@@ -103,9 +104,20 @@ def run_task(
+             break
+ 
+         if action.name == "finish":
+-            result = {"status": "ok"}
+-            observation = ""
+-            target = ""
++            # V2：工作区无任何改动时不允许直接 finish，提示先落实代码修改；
++            # 最多拦截 2 次，避免模型固执 finish 导致死循环。
++            if not ws.git_diff().strip() and finish_blocked < 2:
++                finish_blocked += 1
++                result = {"status": "error", "error": "空补丁守卫：工作区无改动，禁止 finish"}
++                observation = (
++                    "拒绝结束：当前工作区没有任何代码改动，说明尚未用 edit 落实修改。"
++                    "请先 read 确认目标代码，用 edit 应用补丁，再用 run 验证后重新 finish。"
++                )
++                target = ""
++            else:
++                result = {"status": "ok"}
++                observation = ""
++                target = ""
+         else:
+             try:
+                 out = execute(action, ws)
+@@ -129,7 +141,7 @@ def run_task(
+             "target": target,
+             "result": result,
+         })
+-        if action.name == "finish":
++        if action.name == "finish" and result.get("status") == "ok":
+             stop = "finish"
+             break
+         history.append((action, result, observation))
+diff --git a/tools.py b/tools.py
+index 2c18396..53989ac 100644
+--- a/tools.py
++++ b/tools.py
+@@ -46,11 +46,24 @@ def execute(action: Action, ws: Workspace, command_timeout: int = 120) -> ToolOu
+         target = f"{path}:{start}-{end}"
+         if not isinstance(path, str) or not path.strip():
+             return ToolOutput({"status": "error"}, "read 缺少有效参数 path", target)
++        # V2：容错模型常见的行号错误（缺失/None、start>end），自动纠正并提示
+         try:
+-            obs, digest = ws.read(path, int(start), int(end))
++            start_i, end_i = int(start), int(end)
++        except (TypeError, ValueError):
++            msg = "read 行号参数无效，请提供整数 start 与 end（从 1 开始）"
++            return ToolOutput({"status": "error", "error": msg}, msg, target)
++        fixed = ""
++        if start_i > end_i:
++            start_i, end_i = end_i, start_i
++            fixed = "（已自动交换 start/end）"
++        target = f"{path}:{start_i}-{end_i}"
++        try:
++            obs, digest = ws.read(path, start_i, end_i)
+         except (TypeError, ValueError, FileNotFoundError) as exc:
+             msg = f"read 失败：{exc}"
+             return ToolOutput({"status": "error", "error": msg}, msg, target)
++        if fixed:
++            obs += f"\n{fixed}"
+         return ToolOutput({"status": "ok", "hash": digest}, obs, target)
+ 
+     if name == "edit":
+diff --git a/workspace.py b/workspace.py
+index 7998287..a8dcbb7 100644
+--- a/workspace.py
++++ b/workspace.py
+@@ -141,8 +141,13 @@ class Workspace:
+         if not diff.strip():
+             raise ValueError("空的补丁内容")
+         # 通过 stdin 把补丁内容传给 git apply（git apply - 从 stdin 读补丁）。
+-        # 先严格校验，失败时用 --recount 重算 hunk 行数（模型常写错 @@ 计数）。
+-        for flags in ([], ["--recount"], ["--recount", "--unidiff-zero"]):
++        # 逐级放宽：严格 → --recount 重算 hunk 行数 → 忽略空白差异 → 允许零上下文。
++        for flags in (
++            [],
++            ["--recount"],
++            ["--recount", "--ignore-whitespace"],
++            ["--recount", "--unidiff-zero", "--ignore-whitespace"],
++        ):
+             check = _run(["git", "apply", "--check", *flags, "-"], cwd=self.root, timeout=60, input_text=diff)
+             if check.returncode != 0:
+                 continue
+@@ -154,7 +159,11 @@ class Workspace:
+             break
+         else:
+             last_err = check.stderr.strip() or check.stdout.strip()
+-        return f"补丁检查失败：{last_err}"
++        return (
++            f"补丁检查失败：{last_err}\n"
++            "提示：请先用 read 重新读取目标文件当前的实际上下文行，"
++            "保证 @@ 位置与每行的前导空格/增减符号完全对应后再应用。"
++        )
+ 
+     @staticmethod
+     def _normalize_diff(diff: str) -> str:

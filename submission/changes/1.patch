@@ -1,0 +1,164 @@
+diff --git a/harness.py b/harness.py
+index 4fefe4c..95163ef 100644
+--- a/harness.py
++++ b/harness.py
+@@ -23,9 +23,13 @@ SYSTEM_PROMPT = """你是一个代码智能体，要根据需求设计方案、
+ 
+ 要求：
+ - 每一步只选择一个工具调用；
+-- edit 的 diff 必须是可用的 unified diff（新建文件用 --- /dev/null 与 +++ b/路径）；
++- edit 的 diff 必须是可用的 unified diff（新建文件用 --- /dev/null 与 +++ b/路径），
++  @@ 后的 hunk 行数（旧/新行数）要与补丁内容一致，上下文行以空格开头；
++- edit 依赖 path 和 diff 两个字符串参数，缺一不可；edit 返回补丁检查失败时，
++  必须依据错误信息修正 hunk 行号或上下文后重试，不要跳过；
+ - 不要编造路径或函数名，先读取确认再修改；
+ - 若工具报错，依据返回的具体原因修正参数或方法；
++- 确认已至少成功应用一次 edit 且改动符合预期后，再调用 finish；
+ - 若反复执行同一操作却没有获得新信息，换一种方法。
+ """
+ 
+diff --git a/tools.py b/tools.py
+index a31bb80..2c18396 100644
+--- a/tools.py
++++ b/tools.py
+@@ -1,6 +1,8 @@
+ """工具执行：框架检查参数、执行操作，并返回日志用 result 与模型用 observation。"""
+ from __future__ import annotations
+ 
++import hashlib
++import subprocess
+ from dataclasses import dataclass
+ from typing import Any
+ 
+@@ -16,8 +18,15 @@ class ToolOutput:
+ 
+ 
+ def signature(action: Action, out: ToolOutput) -> tuple:
+-    """用于检测重复执行且未获得新信息的情况。"""
+-    return (action.name, out.target, str(out.result.get("status")), str(out.result.get("hash", "")))
++    """用于检测重复执行且未获得新信息的情况。
++
++    edit 成功时目标路径相同但补丁内容不同，必须把 diff 内容纳入签名，
++    否则同一文件的连续有效修改会被误判为重复。
++    """
++    diff_sig = ""
++    if action.name == "edit":
++        diff_sig = hashlib.sha256(str(action.arguments.get("diff", "")).encode("utf-8")).hexdigest()[:10]
++    return (action.name, out.target, str(out.result.get("status")), str(out.result.get("hash", "")), diff_sig)
+ 
+ 
+ def execute(action: Action, ws: Workspace, command_timeout: int = 120) -> ToolOutput:
+@@ -40,20 +49,25 @@ def execute(action: Action, ws: Workspace, command_timeout: int = 120) -> ToolOu
+         try:
+             obs, digest = ws.read(path, int(start), int(end))
+         except (TypeError, ValueError, FileNotFoundError) as exc:
+-            return ToolOutput({"status": "error"}, f"read 失败：{exc}", target)
++            msg = f"read 失败：{exc}"
++            return ToolOutput({"status": "error", "error": msg}, msg, target)
+         return ToolOutput({"status": "ok", "hash": digest}, obs, target)
+ 
+     if name == "edit":
+         path = args.get("path", "")
+         diff = args.get("diff", "")
+         if not isinstance(path, str) or not isinstance(diff, str):
+-            return ToolOutput({"status": "error"}, "edit 需要字符串参数 path 和 diff", path)
++            return ToolOutput({"status": "error", "error": "edit 需要字符串参数 path 和 diff"}, "edit 需要字符串参数 path 和 diff", path)
+         try:
+             obs = ws.apply_diff(diff)
+-        except (ValueError, OSError) as exc:
+-            return ToolOutput({"status": "error"}, f"edit 失败：{exc}", path)
++        except (ValueError, OSError, subprocess.SubprocessError) as exc:
++            msg = f"edit 失败：{exc}"
++            return ToolOutput({"status": "error", "error": msg}, msg, path)
+         status = "error" if obs.startswith("补丁") and "失败" in obs else "ok"
+-        return ToolOutput({"status": status}, obs, path)
++        result = {"status": status}
++        if status == "error":
++            result["error"] = obs[:500]
++        return ToolOutput(result, obs, path)
+ 
+     if name == "run":
+         command = args.get("command", "")
+diff --git a/workspace.py b/workspace.py
+index 0af6f32..7998287 100644
+--- a/workspace.py
++++ b/workspace.py
+@@ -10,6 +10,7 @@ import re
+ import subprocess
+ import threading
+ from pathlib import Path
++from typing import Any
+ 
+ _LOCKS_GUARD = threading.Lock()
+ _REPO_LOCKS: dict[str, threading.Lock] = {}
+@@ -20,8 +21,18 @@ def _repo_lock(key: str) -> threading.Lock:
+         return _REPO_LOCKS.setdefault(key, threading.Lock())
+ 
+ 
+-def _run(cmd: list[str], cwd: Path | None = None, timeout: int = 300) -> subprocess.CompletedProcess:
+-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=timeout)
++def _run(
++    cmd: list[str], cwd: Path | None = None, timeout: int = 300,
++    input_text: str | None = None,
++) -> subprocess.CompletedProcess:
++    # 有 stdin 输入时用 input 传入；否则显式接 DEVNULL，
++    # 避免 git apply - 等命令阻塞等待输入至超时。
++    kwargs: dict[str, Any] = {"capture_output": True, "text": True, "errors": "replace", "timeout": timeout}
++    if input_text is not None:
++        kwargs["input"] = input_text
++    else:
++        kwargs["stdin"] = subprocess.DEVNULL
++    return subprocess.run(cmd, cwd=cwd, **kwargs)
+ 
+ 
+ class Workspace:
+@@ -126,16 +137,41 @@ class Workspace:
+ 
+     def apply_diff(self, diff: str) -> str:
+         """应用 unified diff 补丁；成功返回改动摘要，失败返回原因。"""
++        diff = self._normalize_diff(diff)
+         if not diff.strip():
+             raise ValueError("空的补丁内容")
+-        check = _run(["git", "apply", "--check", "-"], cwd=self.root, timeout=60)
+-        if check.returncode != 0:
+-            return f"补丁检查失败：{check.stderr.strip() or check.stdout.strip()}"
+-        proc = _run(["git", "apply", "-"], cwd=self.root, timeout=60)
+-        if proc.returncode != 0:
+-            return f"补丁应用失败：{proc.stderr.strip() or proc.stdout.strip()}"
+-        stat = _run(["git", "diff", "--stat"], cwd=self.root)
+-        return stat.stdout.strip() or "补丁已应用"
++        # 通过 stdin 把补丁内容传给 git apply（git apply - 从 stdin 读补丁）。
++        # 先严格校验，失败时用 --recount 重算 hunk 行数（模型常写错 @@ 计数）。
++        for flags in ([], ["--recount"], ["--recount", "--unidiff-zero"]):
++            check = _run(["git", "apply", "--check", *flags, "-"], cwd=self.root, timeout=60, input_text=diff)
++            if check.returncode != 0:
++                continue
++            proc = _run(["git", "apply", *flags, "-"], cwd=self.root, timeout=60, input_text=diff)
++            if proc.returncode == 0:
++                stat = _run(["git", "diff", "--stat"], cwd=self.root)
++                return stat.stdout.strip() or "补丁已应用"
++            last_err = proc.stderr.strip() or proc.stdout.strip()
++            break
++        else:
++            last_err = check.stderr.strip() or check.stdout.strip()
++        return f"补丁检查失败：{last_err}"
++
++    @staticmethod
++    def _normalize_diff(diff: str) -> str:
++        """修补模型生成补丁的常见格式问题：CRLF、缺失末尾换行、---/+++ 前多余空行。"""
++        diff = diff.replace("\r\n", "\n")
++        lines = diff.split("\n")
++        # 定位第一个 --- / +++ 头，去掉其前的说明性文字
++        start = 0
++        for i, line in enumerate(lines):
++            if line.startswith("--- ") or line.startswith("diff --git "):
++                start = i
++                break
++        diff = "\n".join(lines[start:]).lstrip("\n")
++        # git apply 要求补丁以换行结尾
++        if diff and not diff.endswith("\n"):
++            diff += "\n"
++        return diff
+ 
+     def run_command(self, command: str, timeout: int = 120) -> tuple[int, str, bool]:
+         """在项目根目录运行命令，返回 (退出码, 关键输出, 是否超时)。"""
