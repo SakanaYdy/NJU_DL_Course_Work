@@ -11280,39 +11280,22 @@
 {"task_id": "django__django-16873", "version": "V2", "step": 28, "action": "search", "target": "join", "result": {"status": "ok"}}
 {"task_id": "django__django-16873", "version": "V2", "step": 29, "action": "search", "target": "join", "result": {"status": "ok"}}
 {"task_id": "django__django-16873", "version": "V2", "step": 30, "action": "search", "target": "join", "result": {"status": "ok"}}
-{"task_id": "django__django-16910", "version": "V2", "step": 1, "action": "search", "target": "def only\\(|select_related|deferred_to_data|get_select_mask", "result": {"status": "ok"}}
 {"task_id": "django__django-16910", "version": "V2", "step": 1, "action": "search", "target": "def only\\(", "result": {"status": "ok"}}
-{"task_id": "django__django-16910", "version": "V2", "step": 2, "action": "read", "target": "django/db/models/sql/query.py:160-245", "result": {"status": "ok", "hash": "3429096b"}}
 {"task_id": "django__django-16910", "version": "V2", "step": 2, "action": "read", "target": "django/db/models/query.py:1700-1775", "result": {"status": "ok", "hash": "7a509fc9"}}
-{"task_id": "django__django-16910", "version": "V2", "step": 3, "action": "read", "target": "django/db/models/sql/query.py:700-825", "result": {"status": "ok", "hash": "04a30eed"}}
 {"task_id": "django__django-16910", "version": "V2", "step": 3, "action": "search", "target": "def add_immediate_loading|def _get_only_select_mask|def get_select_mask|deferred_loading", "result": {"status": "ok"}}
-{"task_id": "django__django-16910", "version": "V2", "step": 4, "action": "read", "target": "django/db/models/sql/query.py:729-795", "result": {"status": "ok", "hash": "c79fc45a"}}
 {"task_id": "django__django-16910", "version": "V2", "step": 4, "action": "read", "target": "django/db/models/sql/query.py:730-850", "result": {"status": "ok", "hash": "32dba9ed"}}
-{"task_id": "django__django-16910", "version": "V2", "step": 5, "action": "read", "target": "django/db/models/sql/compiler.py:235-330", "result": {"status": "ok", "hash": "b077e8dd"}}
 {"task_id": "django__django-16910", "version": "V2", "step": 5, "action": "read", "target": "django/db/models/sql/query.py:775-792", "result": {"status": "ok", "hash": "5b663664"}}
-{"task_id": "django__django-16910", "version": "V2", "step": 6, "action": "read", "target": "django/db/models/sql/compiler.py:1145-1275", "result": {"status": "ok", "hash": "06640496"}}
 {"task_id": "django__django-16910", "version": "V2", "step": 6, "action": "search", "target": "_get_only_select_mask|only.*select_related|select_related.*only", "result": {"status": "ok"}}
-{"task_id": "django__django-16910", "version": "V2", "step": 7, "action": "read", "target": "django/db/models/sql/compiler.py:1260-1325", "result": {"status": "ok", "hash": "4734017f"}}
 {"task_id": "django__django-16910", "version": "V2", "step": 7, "action": "read", "target": "tests/select_related_onetoone/tests.py:1-260", "result": {"status": "ok", "hash": "f75fe075"}}
-{"task_id": "django__django-16910", "version": "V2", "step": 8, "action": "read", "target": "django/db/models/query_utils.py:310-375", "result": {"status": "ok", "hash": "f840f690"}}
 {"task_id": "django__django-16910", "version": "V2", "step": 8, "action": "read", "target": "tests/select_related_onetoone/models.py:1-180", "result": {"status": "ok", "hash": "e13f40f3"}}
-{"task_id": "django__django-16910", "version": "V2", "step": 9, "action": "search", "target": "only.*select_related|select_related.*only|reverse.*one.to.one", "result": {"status": "ok"}}
 {"task_id": "django__django-16910", "version": "V2", "step": 9, "action": "read", "target": "tests/defer_regress/tests.py:1-260", "result": {"status": "ok", "hash": "14be4bd7"}}
-{"task_id": "django__django-16910", "version": "V2", "step": 10, "action": "read", "target": "tests/defer_regress/tests.py:1-260", "result": {"status": "ok", "hash": "14be4bd7"}}
 {"task_id": "django__django-16910", "version": "V2", "step": 10, "action": "read", "target": "tests/defer/models.py:1-180", "result": {"status": "ok", "hash": "db8d989e"}}
-{"task_id": "django__django-16910", "version": "V2", "step": 11, "action": "read", "target": "tests/defer_regress/models.py:1-190", "result": {"status": "ok", "hash": "20bd5272"}}
 {"task_id": "django__django-16910", "version": "V2", "step": 11, "action": "read", "target": "tests/defer/tests.py:1-150", "result": {"status": "ok", "hash": "53e1fd8c"}}
-{"task_id": "django__django-16910", "version": "V2", "step": 12, "action": "read", "target": "tests/defer_regress/tests.py:120-180", "result": {"status": "ok", "hash": "17bd71b9"}}
 {"task_id": "django__django-16910", "version": "V2", "step": 12, "action": "run", "target": "git log --oneline -8 -- django/db/models/sql/query.py && git status --short && python -V", "result": {"status": "ok", "exit_code": 0}}
-{"task_id": "django__django-16910", "version": "V2", "step": 13, "action": "run", "target": "git status --short && git log -5 --oneline && git blame -L 775,790 django/db/models/sql/query.py", "result": {"status": "ok", "exit_code": 0}}
 {"task_id": "django__django-16910", "version": "V2", "step": 13, "action": "run", "target": "git log -L 775,790:django/db/models/sql/query.py --oneline --no-patch | head -30", "result": {"status": "ok", "exit_code": 0}}
-{"task_id": "django__django-16910", "version": "V2", "step": 14, "action": "run", "target": "git show b3db6c8dcb5 -- django/db/models/sql/query.py tests/defer_regress/tests.py tests/defer_regress/models.py", "result": {"status": "ok", "exit_code": 0}}
 {"task_id": "django__django-16910", "version": "V2", "step": 14, "action": "run", "target": "git show b3db6c8dcb -- django/db/models/sql/query.py tests/defer_regress/tests.py tests/select_related_onetoone/tests.py", "result": {"status": "ok", "exit_code": 0}}
-{"task_id": "django__django-16910", "version": "V2", "step": 15, "action": "run", "target": "git show b3db6c8dcb5 -- django/db/models/sql/query.py | sed -n '55,145p'; git show b3db6c8dcb5^:django/db/models/sql/query.py | grep -n -A100 'def deferred_to_data'", "result": {"status": "ok", "exit_code": 2}}
 {"task_id": "django__django-16910", "version": "V2", "step": 15, "action": "run", "target": "git show b3db6c8dcb -- django/db/models/sql/query.py | sed -n '55,150p'", "result": {"status": "ok", "exit_code": 1}}
-{"task_id": "django__django-16910", "version": "V2", "step": 16, "action": "run", "target": "git show b3db6c8dcb5 -- django/db/models/sql/query.py | head -160", "result": {"status": "ok", "exit_code": 0}}
 {"task_id": "django__django-16910", "version": "V2", "step": 16, "action": "run", "target": "git show b3db6c8dcb -- django/db/models/sql/query.py | head -150", "result": {"status": "ok", "exit_code": 0}}
-{"task_id": "django__django-16910", "version": "V2", "step": 17, "action": "run", "target": "git show b3db6c8dcb5^:django/db/models/sql/query.py | sed -n '/    def deferred_to_data/,/    def table_alias/p'", "result": {"status": "ok", "exit_code": 1}}
 {"task_id": "django__django-16910", "version": "V2", "step": 17, "action": "run", "target": "git show b3db6c8dcb -- django/db/models/sql/query.py | head -110 | tail -45", "result": {"status": "ok", "exit_code": 0}}
 {"task_id": "django__django-16910", "version": "V2", "step": 18, "action": "run", "target": "git show b3db6c8dcb -- django/db/models/sql/query.py | head -100 | tail -20", "result": {"status": "ok", "exit_code": 0}}
 {"task_id": "django__django-16910", "version": "V2", "step": 19, "action": "run", "target": "git show b3db6c8dcb -- django/db/models/sql/query.py | head -90 | tail -25", "result": {"status": "ok", "exit_code": 0}}
